@@ -1,0 +1,135 @@
+#include <Mouse.h>
+
+
+// Biceps peak  -> cursor keeps moving LEFT 
+// Triceps peak -> cursor switches and keeps moving RIGHT
+// Same peak again -> cursor keeps going the same way
+// Click peak   -> cursor stops and clicks
+
+
+// EMG Input Pins
+const int bicepsPin = A4;    // biceps  -> LEFT
+const int tricepsPin = A3;   // triceps -> RIGHT
+const int clickPin = A5;     // click muscle -> STOP + CLICK
+
+// Safety switch
+const int switchPin = 7;
+
+// Thresholds (0-1023)
+float biceps_Threshold = (0.45/5)*1023;
+float triceps_Threshold = (0.45/5)*1023;
+float click_Threshold = (0.45/5)*1023;
+
+// Speed: pixels moved every 10 ms (the original code used 20 = very fast)
+const int MOVE_STEP = 2;     // 2 = slow (200 pixels per second), 4 = medium, 20 = original
+
+// Peak detection timing
+const unsigned long RELAX_TIME = 150;   // muscle must stay relaxed this long before the next peak counts
+const unsigned long MIN_GAP = 300;      // at least this long between two peaks of the same muscle
+
+// Current readings
+int biceps_currentValue = 0;
+int triceps_currentValue = 0;
+int click_currentValue = 0;
+
+
+bool biceps_on = false, triceps_on = false, click_on = false;
+unsigned long biceps_low = 0, triceps_low = 0, click_low = 0;      // when it went relaxed
+unsigned long biceps_last = 0, triceps_last = 0, click_last = 0;   // time of last peak
+
+int direction = 0;   // -1 = moving left, 0 = stopped, +1 = moving right
+
+void setup() {
+  pinMode(bicepsPin, INPUT);
+  pinMode(tricepsPin, INPUT);
+  pinMode(clickPin, INPUT);
+  pinMode(switchPin, INPUT_PULLUP);   // pin 7 is HIGH when nothing is connected
+  pinMode(13, OUTPUT);
+
+  Serial.begin(9600);
+  Mouse.begin();
+}
+
+void loop() {
+  unsigned long now = millis();
+
+  
+  biceps_currentValue = analogRead(bicepsPin);
+  triceps_currentValue = analogRead(tricepsPin);
+  click_currentValue = analogRead(clickPin);
+
+  //serial plotter
+  Serial.print("Biceps:");   Serial.print(biceps_currentValue);   Serial.print(",");
+  Serial.print("Triceps:");  Serial.print(triceps_currentValue);  Serial.print(",");
+  Serial.print("Click:");    Serial.print(click_currentValue);    Serial.print(",");
+  Serial.print("Threshold:");  Serial.println(biceps_Threshold);
+
+  //  FIND PEAKS (start of each contraction) =====
+  bool bicepsPeak = false, tricepsPeak = false, clickPeak = false;
+
+  // --- biceps ---
+  if (!biceps_on && biceps_currentValue > biceps_Threshold && now - biceps_last > MIN_GAP) {
+    biceps_on = true;  biceps_last = now;  biceps_low = 0;  bicepsPeak = true;
+  }
+  if (biceps_on) {
+    if (biceps_currentValue < biceps_Threshold * 0.6) {
+      if (biceps_low == 0) biceps_low = now;
+      if (now - biceps_low > RELAX_TIME) { biceps_on = false; biceps_low = 0; }
+    } else biceps_low = 0;
+  }
+
+  // --- triceps ---
+  if (!triceps_on && triceps_currentValue > triceps_Threshold && now - triceps_last > MIN_GAP) {
+    triceps_on = true;  triceps_last = now;  triceps_low = 0;  tricepsPeak = true;
+  }
+  if (triceps_on) {
+    if (triceps_currentValue < triceps_Threshold * 0.6) {
+      if (triceps_low == 0) triceps_low = now;
+      if (now - triceps_low > RELAX_TIME) { triceps_on = false; triceps_low = 0; }
+    } else triceps_low = 0;
+  }
+
+  // --- click ---
+  if (!click_on && click_currentValue > click_Threshold && now - click_last > MIN_GAP) {
+    click_on = true;  click_last = now;  click_low = 0;  clickPeak = true;
+  }
+  if (click_on) {
+    if (click_currentValue < click_Threshold * 0.6) {
+      if (click_low == 0) click_low = now;
+      if (now - click_low > RELAX_TIME) { click_on = false; click_low = 0; }
+    } else click_low = 0;
+  }
+
+  //  SAFETY SWITCH 
+  if (digitalRead(switchPin) == LOW) {
+    direction = 0;
+    digitalWrite(13, LOW);
+    delay(10);
+    return;
+  }
+
+  //  CHANGE DIRECTION WHEN A PEAK IS SEEN
+  if (bicepsPeak) {
+    direction = -1;                        // go LEFT (another biceps peak: keep going left)
+  }
+  if (tricepsPeak) {
+    direction = 1;                         // go RIGHT (another triceps peak: keep going right)
+  }
+  if (clickPeak) {
+    direction = 0;                         // stop
+    Mouse.click(MOUSE_LEFT);               // and click
+  }
+
+  //  MOVEMENT (keeps going until the next peak) 
+  if (direction == -1) {
+    Mouse.move(-MOVE_STEP, 0, 0);   // negative x = cursor moves LEFT
+    digitalWrite(13, HIGH);
+  } else if (direction == 1) {
+    Mouse.move(MOVE_STEP, 0, 0);    // positive x = cursor moves RIGHT
+    digitalWrite(13, HIGH);
+  } else {
+    digitalWrite(13, LOW);
+  }
+
+  delay(10);
+}
