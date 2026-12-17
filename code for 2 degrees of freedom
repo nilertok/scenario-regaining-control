@@ -18,10 +18,10 @@ const int switchPin = 7;
 // Thresholds (0-1023)
 float biceps_Threshold = (0.45/5)*1023;
 float triceps_Threshold = (0.45/5)*1023;
-float click_Threshold = (0.45/5)*1023;
+float click_Threshold = (0.40/5)*1023;
 
 // Speed: pixels moved every 10 ms (the original code used 20 = very fast)
-const int MOVE_STEP = 2;     // 2 = slow (200 pixels per second), 4 = medium, 20 = original
+const int MOVE_STEP = 2.5;     // 2 = slow (200 pixels per second), 4 = medium, 20 = original
 
 // Peak detection timing
 const unsigned long RELAX_TIME = 150;   // muscle must stay relaxed this long before the next peak counts
