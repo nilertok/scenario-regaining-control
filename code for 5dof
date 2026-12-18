@@ -8,10 +8,10 @@ const int clickPin = A5;     // Trapezius
 const int ledPin = 13;
 
 // Thresholds (voltage converted to ADC values)
-const float forearmA_Threshold = (0.40 / 5.0) * 1023;
-const float forearmB_Threshold = (0.30 / 5.0) * 1023;
-const float triceps_Threshold = (0.31 / 5.0) * 1023;
-const float click_Threshold = (0.18 / 5.0) * 1023;
+const float forearmA_Threshold = (0.35 / 5.0) * 1023;
+const float forearmB_Threshold = (0.34/ 5.0) * 1023;
+const float triceps_Threshold = (0.38/ 5.0) * 1023;
+const float click_Threshold = (0.15 / 5.0) * 1023;
 
 // Mouse movement
 const int STEP_PIXELS = 80;
