@@ -1,0 +1,315 @@
+#include <Mouse.h>
+
+// Input pins
+const int forearmAPin = A2;  // Right / Up
+const int forearmBPin = A1;  // Left / Down
+const int tricepsPin = A4;   // Switch mode
+const int clickPin = A5;     // Trapezius
+const int ledPin = 13;
+
+// Thresholds (voltage converted to ADC values)
+const float forearmA_Threshold = (0.40 / 5.0) * 1023;
+const float forearmB_Threshold = (0.30 / 5.0) * 1023;
+const float triceps_Threshold = (0.31 / 5.0) * 1023;
+const float click_Threshold = (0.18 / 5.0) * 1023;
+
+// Mouse movement
+const int STEP_PIXELS = 80;
+const int GLIDE_PIXELS = 4;
+const unsigned long STEP_INTERVAL = 10;
+const unsigned long LOCKOUT = 400;
+const unsigned long SWITCH_LOCKOUT = 1000;
+
+// Signal detection
+const unsigned long DECIDE_TIME = 50;
+const float WIN_MARGIN = 1.2;
+const float MIN_LEVEL = 1.1;
+
+const bool REQUIRE_RELAX = true;
+const float RELAX_LEVEL = 0.8;
+const unsigned long RELAX_HOLD = 200;
+
+// Minimum time between clicks
+const unsigned long MIN_GAP = 700;
+
+// Plot mode: 1 = percentage, 2 = ADC values
+const int PLOT_MODE = 1;
+const unsigned long PLOT_INTERVAL = 10;
+
+const int N = 4;
+
+// Channel order: forearm A, forearm B, triceps, click
+float peakLevel[N + 1];
+bool involved[N + 1];
+unsigned long lowSince[N + 1];
+
+// Mode and detection variables
+bool upDownMode = false;
+bool deciding = false;
+bool waitRelax = false;
+bool switchNeedsRelax = false;
+
+unsigned long decideStart = 0;
+unsigned long lastSwitch = 0;
+unsigned long lastAction = 0;
+unsigned long lastClick = 0;
+unsigned long lastStep = 0;
+unsigned long lastPlot = 0;
+
+int lastWinner = 0;
+int glideLeft = 0;
+int glideX = 0;
+int glideY = 0;
+
+
+void setup() {
+  pinMode(forearmAPin, INPUT);
+  pinMode(forearmBPin, INPUT);
+  pinMode(tricepsPin, INPUT);
+  pinMode(clickPin, INPUT);
+  pinMode(ledPin, OUTPUT);
+
+  Serial.begin(9600);
+  Mouse.begin();
+}
+
+
+void loop() {
+
+  unsigned long now = millis();
+
+  // Read EMG signals
+  int fA = analogRead(forearmAPin);
+  int fB = analogRead(forearmBPin);
+  int tri = analogRead(tricepsPin);
+  int click = analogRead(clickPin);
+
+  // Normalise each signal using its threshold
+  float level[N + 1];
+
+  level[1] = fA / forearmA_Threshold;
+  level[2] = fB / forearmB_Threshold;
+  level[3] = tri / triceps_Threshold;
+  level[4] = click / click_Threshold;
+
+  bool anyAbove = false;
+  bool allRelaxed = true;
+
+  // Check activation and relaxation
+  for (int i = 1; i <= N; i++) {
+
+    if (level[i] > 1.0) {
+      anyAbove = true;
+    }
+
+    if (level[i] < RELAX_LEVEL) {
+      if (lowSince[i] == 0) {
+        lowSince[i] = now;
+      }
+    } else {
+      lowSince[i] = 0;
+    }
+
+    if (i != 3 && involved[i] && level[i] > RELAX_LEVEL) {
+      allRelaxed = false;
+    }
+  }
+
+  // Triceps must relax before switching again
+  if (switchNeedsRelax && lowSince[3] != 0 &&
+      now - lowSince[3] >= RELAX_HOLD) {
+    switchNeedsRelax = false;
+  }
+
+  bool switchAllowed =
+    (now - lastSwitch >= SWITCH_LOCKOUT) && !switchNeedsRelax;
+
+  if (waitRelax && allRelaxed) {
+    waitRelax = false;
+  }
+
+  // Avoid getting stuck waiting for relaxation
+  if (waitRelax && now - lastAction > 2500) {
+    waitRelax = false;
+  }
+
+  // Serial Plotter
+  if (now - lastPlot >= PLOT_INTERVAL) {
+
+    lastPlot = now;
+
+    if (PLOT_MODE == 1) {
+
+      Serial.print("ForearmA:");
+      Serial.print(100.0 * level[1]);
+
+      Serial.print(",ForearmB:");
+      Serial.print(100.0 * level[2]);
+
+      Serial.print(",Triceps:");
+      Serial.print(100.0 * level[3]);
+
+      Serial.print(",Click:");
+      Serial.print(100.0 * level[4]);
+
+      Serial.print(",Threshold:");
+      Serial.print(100);
+
+      Serial.print(",Action:");
+      Serial.print((now - lastAction < 200) ? 25 * lastWinner : 0);
+
+      Serial.print(",Mode:");
+      Serial.println(upDownMode ? 50 : 0);
+
+    } else {
+
+      Serial.print("ForearmA:");
+      Serial.print(fA);
+
+      Serial.print(",ForearmA_Th:");
+      Serial.print(forearmA_Threshold);
+
+      Serial.print(",ForearmB:");
+      Serial.print(fB);
+
+      Serial.print(",ForearmB_Th:");
+      Serial.print(forearmB_Threshold);
+
+      Serial.print(",Triceps:");
+      Serial.print(tri);
+
+      Serial.print(",Triceps_Th:");
+      Serial.print(triceps_Threshold);
+
+      Serial.print(",Click:");
+      Serial.print(click);
+
+      Serial.print(",Click_Th:");
+      Serial.println(click_Threshold);
+    }
+  }
+
+  // Start a 50 ms detection window
+  if (!deciding && anyAbove &&
+      now - lastAction >= LOCKOUT &&
+      !(REQUIRE_RELAX && waitRelax)) {
+
+    deciding = true;
+    decideStart = now;
+
+    for (int i = 1; i <= N; i++) {
+      peakLevel[i] = 0;
+    }
+  }
+
+  // Find the highest peak from each channel
+  if (deciding) {
+
+    for (int i = 1; i <= N; i++) {
+      if (level[i] > peakLevel[i]) {
+        peakLevel[i] = level[i];
+      }
+    }
+
+    if (now - decideStart >= DECIDE_TIME) {
+
+      deciding = false;
+
+      int winner = 0;
+      float best = 1.0;
+      float second = 1.0;
+
+      // Find the strongest and second strongest channels
+      for (int i = 1; i <= N; i++) {
+
+        if (peakLevel[i] > best) {
+          second = best;
+          best = peakLevel[i];
+          winner = i;
+
+        } else if (peakLevel[i] > second) {
+          second = peakLevel[i];
+        }
+      }
+
+      // Reject weak or overlapping signals
+      // Triceps does not require the 20% margin
+      if (winner != 0 && winner != 3 &&
+          best < second * WIN_MARGIN) {
+        winner = 0;
+      }
+
+      if (winner != 0 && best < MIN_LEVEL) {
+        winner = 0;
+      }
+
+      for (int i = 1; i <= N; i++) {
+        involved[i] = (peakLevel[i] > 1.0);
+      }
+
+      bool acted = false;
+
+      // Forearm movement
+      if (winner == 1 || winner == 2) {
+
+        glideX = 0;
+        glideY = 0;
+
+        if (!upDownMode) {
+          glideX = (winner == 1) ? 1 : -1;
+        } else {
+          glideY = (winner == 1) ? -1 : 1;
+        }
+
+        glideLeft = STEP_PIXELS;
+        lastStep = now - STEP_INTERVAL;
+        acted = true;
+      }
+
+      // Switch between horizontal and vertical modes
+      else if (winner == 3 && switchAllowed) {
+
+        upDownMode = !upDownMode;
+        glideLeft = 0;
+        acted = true;
+      }
+
+      // Left click
+      else if (winner == 4 && now - lastClick > MIN_GAP) {
+
+        Mouse.click(MOUSE_LEFT);
+
+        lastClick = now;
+        glideLeft = 0;
+        acted = true;
+      }
+
+      // Update after a successful action
+      if (acted) {
+
+        if (winner == 3) {
+          lastSwitch = now;
+          switchNeedsRelax = true;
+        }
+
+        lastAction = now;
+        lastWinner = winner;
+        waitRelax = true;
+      }
+    }
+  }
+
+  // Move the cursor in small steps
+  if (glideLeft > 0 && now - lastStep >= STEP_INTERVAL) {
+
+    int piece = min(GLIDE_PIXELS, glideLeft);
+
+    Mouse.move(glideX * piece, glideY * piece, 0);
+
+    glideLeft -= piece;
+    lastStep = now;
+  }
+
+  // LED on = vertical mode, off = horizontal mode
+  digitalWrite(ledPin, upDownMode ? HIGH : LOW);
+}
