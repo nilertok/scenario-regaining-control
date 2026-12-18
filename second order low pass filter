@@ -1,0 +1,44 @@
+
+import numpy as np
+import matplotlib.pyplot as plt
+
+# measured values (low-pass filter)
+f = np.array([50, 100, 200, 300, 350, 397, 416, 450, 500, 600, 800, 1000, 2000, 5000])              # Hz
+Vout = np.array([5, 5.35, 5.40, 4.80, 4.58, 4, 3.95, 3.57, 3.10, 2.35, 1.40, 0.95, 0.25, 0.030])      # V
+Vin = 0.01                                                                                           # V (10 mV)
+gain = Vout / Vin
+
+# theoretical curve
+G = 552        # total theoretical gain
+f0 = 397       # theoretical cut-off frequency (Hz)
+Q = 0.742      # quality factor
+fc_hp = 23     # high-pass cut-off 
+f_theory = np.logspace(np.log10(20), np.log10(6000), 200)
+lowpass = 1 / np.sqrt((1 - (f_theory / f0)**2)**2 + ((f_theory / f0) / Q)**2)
+highpass = (f_theory / fc_hp) / np.sqrt(1 + (f_theory / fc_hp)**2)
+gain_theory = G * lowpass * highpass
+
+# measured cut-off: frequency where gain drops to 0.707 x max gain
+# (only the falling part, from 200 Hz, reversed so gain is increasing for np.interp)
+level = 0.707 * max(gain)
+fc_measured = np.interp(level, gain[2:][::-1], f[2:][::-1])
+print('Measured fc =', round(fc_measured), 'Hz')
+
+# plot (log scale on both axes so it looks like a normal Bode plot)
+plt.figure(figsize=(8, 4.6))
+plt.loglog(f, gain, 'o-', label='Measured')
+plt.loglog(f_theory, gain_theory, '--', label='Theoretical')
+plt.axhline(level, color='grey', linestyle=':', label='0.707 x max gain')
+plt.axvline(fc_measured, color='grey', linestyle=':')
+plt.axvline(f0, color='orange', linestyle=':', label='Theoretical fc = 397 Hz')
+plt.annotate('Measured fc = ' + str(round(fc_measured)) + ' Hz',
+             xy=(fc_measured, level), xytext=(1000, 450),
+             arrowprops=dict(arrowstyle='->'))
+plt.xlabel('Frequency (Hz)')
+plt.ylabel('Vout / Vin')
+plt.title('Low-pass filter')
+plt.legend(loc='lower left')
+plt.ylim(1, 1000)
+plt.grid(True, which='both', alpha=0.3)
+plt.show()
+

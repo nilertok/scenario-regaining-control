@@ -1,0 +1,56 @@
+import numpy as np
+import matplotlib.pyplot as plt
+
+# measured values (V p-p)
+Vin = np.array([0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.5, 3.0])
+Vout = np.array([2.20, 4.69, 7.2, 9.8, 12, 14.1, 16, 18.60, 21, 21.2, 21.7, 21.3])
+
+# measured values for EMG-sized inputs (mV p-p)
+Vin_emg = np.array([5, 10])
+Vout_emg = np.array([45, 98])
+
+# measured gain at each point, and the average gain in the linear part (before saturation)
+gain = Vout / Vin
+linear = Vin <= 1.8                      # points before the output starts to saturate
+average_gain = np.mean(gain[linear])
+print('Measured gain:', np.round(gain, 2))
+print('Average gain (linear part) =', round(average_gain, 2))
+
+# ideal values
+G = 11.51        # theoretical gain
+Vsat = 21.4      # saturation level (V p-p), flat part of our data
+Vin_ideal = np.linspace(0, 3, 300)
+Vout_ideal = np.minimum(G * Vin_ideal, Vsat)
+Vin_emg_ideal = np.linspace(0, 12, 50)
+Vout_emg_ideal = G * Vin_emg_ideal
+
+# two graphs side by side (the right one is smaller)
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.6), gridspec_kw={'width_ratios': [2, 1]})
+
+# left: full range
+ax1.plot(Vin, Vout, 'o-', label='Measured')
+ax1.plot(Vin_ideal, Vout_ideal, '--', label='Ideal (gain = 11.51)')
+ax1.axhline(Vsat, color='grey', linestyle=':', label='Saturation ≈ 21.4 V p-p')
+ax1.text(0.05, 16.5, 'Average measured gain = ' + str(round(average_gain, 2)) + '\n(ideal = 11.51)',
+         bbox=dict(facecolor='white', edgecolor='grey'))
+ax1.set_xlabel('Vin (V p-p)')
+ax1.set_ylabel('Vout (V p-p)')
+ax1.set_title('Instrumentation amplifier: Vout against Vin')
+ax1.legend(loc='lower right')
+ax1.grid(True, alpha=0.3)
+
+# right: EMG range (5 mV and 10 mV)
+ax2.plot(Vin_emg, Vout_emg, 'o', label='Measured')
+ax2.plot(Vin_emg_ideal, Vout_emg_ideal, '--', label='Ideal (gain = 11.51)')
+ax2.annotate('45 mV', (5, 45), xytext=(5.5, 35))
+ax2.annotate('98 mV', (10, 98), xytext=(10.2, 85))
+ax2.set_xlabel('Vin (mV p-p)')
+ax2.set_ylabel('Vout (mV p-p)')
+ax2.set_title('EMG range')
+ax2.set_xlim(0, 12)
+ax2.set_ylim(0, 140)
+ax2.legend(loc='upper left')
+ax2.grid(True, alpha=0.3)
+
+plt.tight_layout()
+plt.show()

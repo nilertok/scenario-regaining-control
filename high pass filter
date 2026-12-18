@@ -1,0 +1,35 @@
+import numpy as np
+import matplotlib.pyplot as plt
+
+# measured values (high-pass filter)
+f = np.array([2, 5, 10, 15, 20, 23, 30, 40, 50, 100, 200, 500, 1000])            # Hz
+Vout = np.array([1.2, 3, 5, 7, 8, 9, 11.4, 12, 12.8, 12.8, 12.8, 12.8, 12.8])      # V
+Vin = 1                                                                            # V
+gain = Vout / Vin
+
+# theoretical curve
+G = 11.51      # theoretical gain
+fc = 23        # theoretical cut-off frequency (Hz)
+f_theory = np.logspace(0, 3, 200)
+gain_theory = G * (f_theory / fc) / np.sqrt(1 + (f_theory / fc)**2)
+
+# measured cut-off: frequency where gain = 0.707 x max gain
+level = 0.707 * max(gain)
+fc_measured = np.interp(level, gain, f)
+print('Measured fc =', round(fc_measured, 1), 'Hz')
+
+# plot
+plt.semilogx(f, gain, 'o-', label='Measured')
+plt.semilogx(f_theory, gain_theory, '--', label='Theoretical')
+plt.axhline(level, color='grey', linestyle=':', label='0.707 x max gain')
+plt.axvline(fc_measured, color='grey', linestyle=':')
+plt.annotate('Measured fc = ' + str(round(fc_measured, 1)) + ' Hz',
+             xy=(fc_measured, level), xytext=(50, 5),
+             arrowprops=dict(arrowstyle='->'))
+plt.xlabel('Frequency (Hz)')
+plt.ylabel('Vout / Vin')
+plt.title('High-pass filter')
+plt.legend(loc='lower right')
+plt.grid(True)
+plt.show()
+
